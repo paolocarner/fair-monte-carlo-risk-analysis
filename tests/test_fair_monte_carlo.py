@@ -514,3 +514,46 @@ class TestDeriveTEFFromContact:
         scaled = cf.sample(50_000, np.random.default_rng(11)) * 0.1
         derived = tef.sample(50_000, np.random.default_rng(11))
         assert np.allclose(scaled, derived)
+
+
+# ---------------------------------------------------------------------------
+# Uncertain vulnerability and Probability of Action (distributions, not points)
+# ---------------------------------------------------------------------------
+
+class TestUncertainVulnerabilityAndPoA:
+
+    def test_point_vulnerability_unchanged(self):
+        """A float vuln_prob must give exactly the same results as before."""
+        tef = FAIRDistribution("pert", 1, 5, 20)
+        a = FAIRMonteCarloSimulation(20_000, SEED).run_simulation(tef, 0.2, make_primary())
+        b = FAIRMonteCarloSimulation(20_000, SEED).run_simulation(tef, 0.2, make_primary(), poa_dist=None)
+        assert a["ale_mean"] == b["ale_mean"]
+
+    def test_vulnerability_distribution_mean_matches(self):
+        tef = FAIRDistribution("pert", 100, 300, 1000)
+        vuln = FAIRDistribution("pert", 0.02, 0.05, 0.14)  # PERT mean = 0.06
+        stats = FAIRMonteCarloSimulation(200_000, SEED).run_simulation(tef, vuln, make_primary())
+        assert stats["lef_mean"] == pytest.approx(((100 + 1200 + 1000) / 6) * 0.06, rel=0.02)
+
+    def test_vulnerability_uncertainty_widens_tail(self):
+        """Same mean vulnerability, but uncertain: P99 should be higher."""
+        tef = FAIRDistribution("pert", 1, 3, 10)
+        point = FAIRMonteCarloSimulation(100_000, SEED).run_simulation(tef, 0.1, make_primary())
+        vuln = FAIRDistribution("pert", 0.0, 0.05, 0.35)  # PERT mean = 0.0917 ~ 0.1
+        spread = FAIRMonteCarloSimulation(100_000, SEED).run_simulation(tef, vuln, make_primary())
+        assert spread["percentiles"]["99th"] > point["percentiles"]["99th"]
+
+    def test_vulnerability_samples_clipped_to_unit_interval(self):
+        tef = FAIRDistribution("pert", 1, 2, 3)
+        vuln = FAIRDistribution("uniform", 0.5, max_val=3.0)  # mostly > 1
+        sim = FAIRMonteCarloSimulation(10_000, SEED)
+        sim.run_simulation(tef, vuln, make_primary())
+        assert np.all(sim.results["lef_samples"] <= sim.results["tef_samples"] + 1e-12)
+
+    def test_poa_distribution_equals_cf_times_poa(self):
+        cf = FAIRDistribution("pert", 1000, 3000, 8000)
+        poa = FAIRDistribution("pert", 0.05, 0.1, 0.2)
+        stats = FAIRMonteCarloSimulation(200_000, SEED).run_simulation(
+            cf, 0.01, make_primary(), poa_dist=poa)
+        expected_lef = ((1000 + 12000 + 8000) / 6) * ((0.05 + 0.4 + 0.2) / 6) * 0.01
+        assert stats["lef_mean"] == pytest.approx(expected_lef, rel=0.02)

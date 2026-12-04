@@ -13,7 +13,7 @@ import os
 import numpy as np
 import pandas as pd
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, Union
 import json
 
 # Configuration constants
@@ -170,20 +170,28 @@ class FAIRMonteCarloSimulation:
 
     def run_simulation(self,
                        tef_dist: FAIRDistribution,
-                       vuln_prob: float,
+                       vuln_prob: Union[float, FAIRDistribution],
                        primary_loss_dist: FAIRDistribution,
                        secondary_loss_dist: FAIRDistribution = None,
-                       secondary_loss_prob: float = 0.0) -> Dict:
+                       secondary_loss_prob: float = 0.0,
+                       poa_dist: Optional[FAIRDistribution] = None) -> Dict:
         """
         Run FAIR Monte Carlo simulation
 
         Parameters:
         -----------
         tef_dist: Distribution for Threat Event Frequency (events per year)
-        vuln_prob: Probability of vulnerability (0-1)
+        vuln_prob: Probability of vulnerability (0-1). Either a single value, or a
+            FAIRDistribution (e.g. PERT min/mode/max) to express uncertainty about
+            it; samples are clipped to [0, 1]. A single value means the P95/P99
+            do not reflect any doubt about vulnerability.
         primary_loss_dist: Distribution for Primary Loss Magnitude (€)
         secondary_loss_dist: Distribution for Secondary Loss Magnitude (€)
         secondary_loss_prob: Probability that secondary losses occur (0-1)
+        poa_dist: Optional distribution for Probability of Action (0-1). If given,
+            tef_dist must describe Contact Frequency (contacts/year), and TEF is
+            sampled per simulation as CF x PoA. If omitted (default), tef_dist is
+            TEF itself, e.g. from derive_tef_from_contact() with a fixed PoA.
 
         Returns:
         --------
@@ -195,7 +203,13 @@ class FAIRMonteCarloSimulation:
 
         # Sample Threat Event Frequency and compute Loss Event Frequency
         tef_samples = tef_dist.sample(self.n_simulations, rng)
-        lef_samples = tef_samples * vuln_prob
+        if poa_dist is not None:
+            tef_samples = tef_samples * np.clip(poa_dist.sample(self.n_simulations, rng), 0.0, 1.0)
+        if isinstance(vuln_prob, FAIRDistribution):
+            vuln_samples = np.clip(vuln_prob.sample(self.n_simulations, rng), 0.0, 1.0)
+        else:
+            vuln_samples = vuln_prob
+        lef_samples = tef_samples * vuln_samples
 
         # Number of actual loss events per simulation (Poisson-distributed)
         actual_events = rng.poisson(lef_samples)
