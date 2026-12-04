@@ -1,5 +1,18 @@
 # FAIR Risk Analysis Dashboard - Changelog
 
+## Feature: Uncertain Vulnerability and Probability of Action
+
+### Added
+- `run_simulation(vuln_prob=...)` now also accepts a `FAIRDistribution` (for example PERT min/mode/max) instead of a single probability. Samples are clipped to [0, 1].
+- New optional `run_simulation(poa_dist=...)`. When given, `tef_dist` is treated as Contact Frequency and TEF is sampled per simulation as CF x PoA (O-RT v3.0.1 Section 4.3.1), so uncertainty about PoA flows into the results.
+- Tests for both, including that uncertainty widens the P99 at the same mean.
+
+### Why
+With single values for Vulnerability and PoA, P95/P99 reflect randomness in event counts and loss sizes, but not doubt about how vulnerable the organisation is. That understates tail risk.
+
+### Compatibility
+No behaviour change for existing callers: a float `vuln_prob` and no `poa_dist` give identical results. The dashboard and presets are unchanged; exposing ranges in the UI is a separate step.
+
 ## Fix: Isolated RNG and engine test coverage
 
 ### Changed
